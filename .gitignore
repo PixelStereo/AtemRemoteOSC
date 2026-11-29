@@ -29,3 +29,5 @@ DerivedData
 sdk/*.pdf
 sdk/*.rtf
 sdk/*/*/Samples/
+/graphify-out
+.graphifyignore
