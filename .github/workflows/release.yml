@@ -105,6 +105,7 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
+          compression-level: 0
           name: ${{ matrix.name }}
           path: ${{ matrix.asset }}
           if-no-files-found: error
