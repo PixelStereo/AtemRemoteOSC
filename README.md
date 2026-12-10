@@ -2,9 +2,20 @@
 
 # ATEMREMOTEOSC
 
-### Drive Blackmagic ATEM switchers with OSC.
+### Your ATEM switcher, on every controller you own.
 
-From TouchOSC, Max, QLab, Companion or any OSC software. Every address answers back with its value, and OSCQuery clients find it by themselves.
+Drive Blackmagic ATEM switchers from TouchOSC, Max, QLab, Companion or any OSC software.<br>
+Every address answers back with its value. Free and open source, for macOS and Windows.
+
+</div>
+
+<p align="center">
+  <img src="docs/screenshot.png" alt="AtemRemoteOSC" width="85%">
+</p>
+
+## Download
+
+<div align="center">
 
 <!-- release-downloads:start -->
 **LATEST VERSION · [v5.0.12](https://github.com/PixelStereo/AtemRemoteOSC/releases/tag/v5.0.12)**
@@ -14,23 +25,22 @@ From TouchOSC, Max, QLab, Companion or any OSC software. Every address answers b
 
 </div>
 
-<p align="center">
-  <img src="docs/screenshot.png" alt="AtemRemoteOSC" width="85%">
-</p>
+## Run your switcher your way
 
-- **Everything the switcher does**: program and preview, transitions, keyers, SuperSource, audio and Fairlight, MultiView, macros, recording, streaming, camera control.
-- **Timed transitions of any length**, with easing, far beyond the 10 seconds of the switcher.
-- **Feedback everywhere**: every change on the switcher is sent back as OSC.
-- **OSCQuery**: sliders, ranges and live values appear by themselves in OSCQuery browsers, which can also listen (WebSocket) to every value as it changes and write back through the same connection.
-- **Several switchers** at once, **macOS and Windows**, free and open source.
+- **🎚 The whole switcher**: program and preview, transitions, keyers, SuperSource, audio and Fairlight, MultiView, macros, recording, streaming, camera control.
+- **⏱ Slow, beautiful transitions**: any length, with easing, far beyond the switcher's 10 seconds.
+- **🔁 Feedback everywhere**: every change on the switcher comes back as OSC, so your buttons and faders stay true.
+- **🔍 Nothing to type**: with OSCQuery, sliders, ranges and live values appear by themselves, update over WebSocket and write back through the same connection.
+- **🧩 Several switchers at once.**
 
 ## Quick start
 
-1. Download, open (on macOS, the first time: Control-click the app, **Open**), add your switcher's IP address, press **Connect**.
-2. Send OSC to the computer's address on UDP port **3333**, for example `/atem/me/1/transition/auto`.
-3. Receive the feedback on the port set in the app (53000 by default).
+1. Install **ATEM Software Control** from Blackmagic Design: AtemRemoteOSC talks to the switcher through the library it installs.
+2. Download and open AtemRemoteOSC (on macOS, the first time: Control-click the app, **Open**). Add your switcher's IP address and press **Connect**.
+3. Send OSC to the computer on UDP port **3333**, for example `/atem/me/1/transition/auto`.
+4. Receive the feedback on the port set in the app (**53000** by default).
 
-Every address is listed in the [reference](docs/reference.md), and in the app's *Addresses* page.
+Every address is listed in the [reference](docs/reference.md) and on the app's *Addresses* page.
 
 ## Build
 
@@ -38,7 +48,7 @@ Every address is listed in the [reference](docs/reference.md), and in the app's 
 ./build.sh
 ```
 
-Needs Qt 6, CMake 3.21 or later and a C++17 compiler. The Blackmagic SDK headers are in `sdk/`. Push a tag such as `v5.0.6` to publish the macOS and Windows downloads through GitHub Actions.
+Needs Qt 6, CMake 3.21 or later and a C++17 compiler. The Blackmagic SDK headers are in `sdk/`. Push a tag such as `v5.1.0` to publish the macOS and Windows downloads through GitHub Actions.
 
 ## Test OSC locally
 
@@ -63,3 +73,4 @@ A young project: tell us what breaks. Built by [Pixel Stereo](https://pixelstere
 ## License
 
 AGPL-3.0, see [LICENSE](LICENSE). The Blackmagic ATEM Switchers SDK headers in `sdk/` keep their own license notices.
+
