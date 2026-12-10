@@ -123,10 +123,14 @@ jobs:
           path: assets
           merge-multiple: true
 
+      - id: submodules
+        uses: PixelStereo/pxs-core/.github/actions/submodule-notes@main
+        continue-on-error: true
       - uses: softprops/action-gh-release@v2
         with:
           files: assets/*
           generate_release_notes: true
+          body: ${{ steps.submodules.outputs.notes }}
 
   # The README download badges and VERSION follow the latest release
   downloads:
