@@ -1,3 +1,4 @@
+#include <utility>
 #include "OscQueryTree.h"
 
 #include <pxs/Convert.h>
@@ -25,7 +26,7 @@ pxs::core::Value toValue(const Value &v)
 {
     switch (v.type()) {
         case Type::Int32: return pxs::core::Value(static_cast<int>(v.toInt()));
-        case Type::Float32: return pxs::core::Value(static_cast<double>(v.toFloat()));
+        case Type::Float32: return pxs::core::Value(v.toFloat());
         case Type::True: return pxs::core::Value(true);
         case Type::False: return pxs::core::Value(false);
         case Type::String: return pxs::core::Value(pxs::convert::toUtf8(v.toString()));
@@ -100,26 +101,28 @@ QStringList QueryTree::expand(const QString &pattern, const Counts &counts)
 bool QueryTree::rebuildIfNeeded()
 {
     // What the tree depends on: the switchers, what they have, and the audio inputs seen so far
-    Counts counts;
+    static const QRegularExpression rxAudio("^/atem(?:/([^/]+))?/audio/input/(\\d+)/");
+    QMap<QString, QSet<qint64>> audio;
+    const auto addresses = m_dispatcher->feedbackAddresses();
+    for (const auto &address : addresses) {
+        const auto match = rxAudio.match(address);
+        if (match.hasMatch()) audio[match.captured(1)].insert(match.captured(2).toLongLong());
+    }
+
     QString signature;
-    QStringList nicknames;
-    QList<Atem::IAtemBackend*> backends;
+    QList<QPair<QString, Counts>> switches;
     for (const auto &r : m_dispatcher->routes()) {
-        nicknames.append(r.nickname);
-        backends.append(r.backend);
-        signature += QStringLiteral("%1:%2:%3:%4:%5;").arg(r.nickname).arg(r.backend->meCount())
-                         .arg(r.backend->dskCount()).arg(r.backend->auxCount()).arg(r.backend->hyperdeckCount());
+        const auto *backend = r.backend;
+        Counts c{backend->meCount(), backend->dskCount(), backend->auxCount(), backend->hyperdeckCount(),
+                 static_cast<int>(backend->maxMacros()), audio.value(r.nickname)};
+        switches.append(qMakePair(r.nickname, c));
+        signature += QStringLiteral("%1:%2:%3:%4:%5:%6:").arg(r.nickname).arg(c.me).arg(c.dsk)
+                         .arg(c.aux).arg(c.hyperdeck).arg(c.macros);
+        auto sorted = c.audioInputs.values();
+        std::sort(sorted.begin(), sorted.end());
+        for (qint64 a : sorted) signature += QString::number(a) + QLatin1Char(',');
+        signature += QLatin1Char(';');
     }
-    static const QRegularExpression rxAudio("^(?:/atem(?:/[^/]+)?)?/audio/input/(\\d+)/");
-    QSet<qint64> audio;
-    const QStringList fbAddresses = m_dispatcher->feedbackAddresses();
-    for (const QString &a : fbAddresses) {
-        auto m = rxAudio.match(a);
-        if (m.hasMatch()) audio.insert(m.captured(1).toLongLong());
-    }
-    QList<qint64> sorted(audio.begin(), audio.end());
-    std::sort(sorted.begin(), sorted.end());
-    for (qint64 a : sorted) signature += QString::number(a) + QLatin1Char(',');
     signature += QString::number(m_registry->endpoints().size());
 
     if (signature == m_signature && !m_tree.root().children().empty()) return false;
@@ -127,28 +130,20 @@ bool QueryTree::rebuildIfNeeded()
     m_tree.clear();
     m_tree.root().description = "AtemRemoteOsc";
 
-    if (backends.isEmpty()) {
-        nicknames.append(QString());
-        backends.append(nullptr);
-    }
+    if (switches.isEmpty()) switches.append(qMakePair(QString(), Counts{}));
     int leaves = 0;
-    for (int i = 0; i < backends.size(); ++i) {
-        Counts c;
-        c.audioInputs = audio;
-        if (backends[i]) {
-            c.me = backends[i]->meCount();
-            c.dsk = backends[i]->dskCount();
-            c.aux = backends[i]->auxCount();
-            c.hyperdeck = backends[i]->hyperdeckCount();
-            c.macros = static_cast<int>(backends[i]->maxMacros());
-        }
-        const QString prefix = nicknames[i].isEmpty() ? QStringLiteral("/atem") : QStringLiteral("/atem/") + nicknames[i];
+    for (const auto &[nickname, c] : std::as_const(switches)) {
+        const QString prefix = nickname.isEmpty() ? QStringLiteral("/atem") : QStringLiteral("/atem/") + nickname;
         for (const auto &ep : m_registry->endpoints()) {
             const QString type = typeTag(ep.valueType);
             std::vector<pxs::core::tree::ArgRange> range;
             // One entry per argument: the interval of a number, or the accepted strings
             if (ep.hasRange && (type == QLatin1String("f") || type == QLatin1String("i"))) {
-                range = {pxs::core::tree::ArgRange{pxs::core::Value(static_cast<double>(ep.rangeMin)), pxs::core::Value(static_cast<double>(ep.rangeMax)), {}, {}}};
+                const auto bound = [&](double value) {
+                    return type == QLatin1String("f") ? pxs::core::Value(static_cast<float>(value))
+                                                     : pxs::core::Value(static_cast<int32_t>(value));
+                };
+                range = {{bound(ep.rangeMin), bound(ep.rangeMax), {}, {}}};
             } else if (!ep.choices.isEmpty() && type == QLatin1String("s")) {
                 pxs::core::tree::ArgRange keys;
                 for (const QString &choice : ep.choices) keys.vals.emplace_back(pxs::convert::toUtf8(choice));

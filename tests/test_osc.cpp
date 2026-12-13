@@ -16,6 +16,8 @@
 // Records the calls the dispatcher makes, without needing a switcher
 class RecordingBackend : public NullAtemBackend {
 public:
+    uint32_t macroCount = 100;
+    uint32_t maxMacros() const override { return macroCount; }
     QStringList calls;
 
     void setProgramInput(int me, int64_t id) override { calls << QString("program %1 %2").arg(me).arg(id); }
@@ -199,6 +201,32 @@ private slots:
         out.clear();
         Osc::Packet::decode(nested, out);
         QVERIFY(out.isEmpty());
+    }
+
+    void testQueryCapabilitiesPerSwitcher() {
+        Osc::AddressRegistry registry;
+        RecordingBackend a, b;
+        a.macroCount = 1;
+        Osc::Dispatcher dispatcher(&registry);
+        dispatcher.addSwitcher("", &a, nullptr);
+        dispatcher.addSwitcher("studio", &b, nullptr);
+        Atem::AudioChannelState channel;
+        channel.channelId = 19;
+        emit a.audioChannelChanged(channel);
+        channel.channelId = 23;
+        emit b.audioChannelChanged(channel);
+        Osc::QueryTree query(&registry, &dispatcher);
+        QVERIFY(query.refresh());
+        QVERIFY(!query.refresh());
+        QVERIFY(query.tree()->find("/atem/audio/input/19/gain"));
+        QVERIFY(!query.tree()->find("/atem/audio/input/23/gain"));
+        QVERIFY(query.tree()->find("/atem/studio/audio/input/23/gain"));
+        QVERIFY(!query.tree()->find("/atem/studio/audio/input/19/gain"));
+        QVERIFY(!query.tree()->find("/atem/macros/1/run"));
+        a.macroCount = 2;
+        QVERIFY(query.refresh());
+        QVERIFY(query.tree()->find("/atem/macros/1/run"));
+        QVERIFY(!query.refresh());
     }
 
     void testOscQueryTreeAndServer() {
@@ -434,6 +462,33 @@ private slots:
         send("/atem/transition/ftb");
         QCOMPARE(backend.positions.last(), 0.0f);
         QCOMPARE(backend.log.last(), QString("preview 5"));
+    }
+
+    void testNativeFeedbackAndRangeTypes() {
+        Osc::AddressRegistry registry;
+        RecordingBackend backend;
+        Osc::Dispatcher dispatcher(&registry);
+        dispatcher.addSwitcher("", &backend, nullptr);
+        Atem::AudioChannelState channel;
+        channel.channelId = 3;
+        channel.faderGainDb = -17.25f;
+        emit backend.audioChannelChanged(channel);
+        Osc::QueryTree query(&registry, &dispatcher);
+        QVERIFY(query.refresh());
+        const auto *gain = query.tree()->find("/atem/audio/input/3/gain");
+        QVERIFY(gain && gain->get && gain->range.size() == 1);
+        const auto sample = gain->get();
+        using Kind = pxs::core::Value::Kind;
+        QVERIFY(sample.size() == 1 && sample.front().kind() == Kind::Float);
+        QVERIFY(sample.front().number() == -17.25f);
+        const auto &bounds = gain->range.front();
+        QVERIFY(bounds.min && bounds.min->kind() == Kind::Float);
+        QVERIFY(bounds.max && bounds.max->kind() == Kind::Float);
+        const auto *rate = query.tree()->find("/atem/dsk/1/rate");
+        QVERIFY(rate && rate->range.size() == 1);
+        const auto &frames = rate->range.front();
+        QVERIFY(frames.min && frames.min->kind() == Kind::Integer32);
+        QVERIFY(frames.max && frames.max->kind() == Kind::Integer32);
     }
 
     void testOscQueryRanges() {
