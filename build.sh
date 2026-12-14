@@ -71,7 +71,7 @@ install_deps() {
                 log "Installing dependencies with zypper"
                 $SUDO zypper install -y gcc-c++ cmake make qt6-base-devel Mesa-libGL-devel libxkbcommon-devel
             else
-                die "Unsupported package manager. Install CMake, a C++17 compiler and Qt 6 (base) manually, then use --no-deps."
+                die "Unsupported package manager. Install CMake, a C++20 compiler and Qt 6 (base) manually, then use --no-deps."
             fi
             ;;
         MINGW*|MSYS*|CYGWIN*)

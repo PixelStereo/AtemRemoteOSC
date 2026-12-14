@@ -25,7 +25,7 @@ if(NOT DEFINED ATEMREMOTEOSC_TAG_VERSION AND NOT ATEMREMOTEOSC_RELEASE_BUILD)
     endif()
 endif()
 
-set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD 20) # pxs-core's headers need it
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
 set(CMAKE_AUTOMOC ON)
@@ -146,9 +146,10 @@ target_link_libraries(AtemRemoteOsc PRIVATE
     Qt6::Widgets
     Qt6::Network
     pxs::theme
-    pxs::tree
-    pxs::osc
-    pxs::oscquery
+    pxs::app # LoopPump: pxs-core's network loop, run by Qt's
+    pxs::convert
+    pxs-core::net
+    pxs-core::oscquery
 )
 
 if(APPLE)
@@ -192,9 +193,8 @@ target_link_libraries(test_osc PRIVATE
     Qt6::Core
     Qt6::Network
     Qt6::Test
-    pxs::tree
-    pxs::osc
-    pxs::oscquery
+    pxs::convert
+    pxs-core::oscquery
 )
 add_test(NAME test_osc COMMAND test_osc)
 add_test(NAME osc_addresses COMMAND AtemRemoteOsc --check-osc)

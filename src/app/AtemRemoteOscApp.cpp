@@ -1,9 +1,7 @@
 #include "AtemRemoteOscApp.h"
 #include "../osc/OscPacket.h"
+#include <utility>
 #include <pxs/Convert.h>
-#include <pxs/core/tree/oscquery.h>
-#include <QJsonDocument>
-#include <QJsonObject>
 #include <QUuid>
 
 AtemRemoteOscApp::AtemRemoteOscApp(QObject *parent)
@@ -34,32 +32,29 @@ bool AtemRemoteOscApp::initialize() {
     m_registry = new Osc::AddressRegistry(this);
     m_dispatcher = new Osc::Dispatcher(m_registry, this);
     m_oscServer = new Osc::Server(this);
-    m_queryTree = new Osc::QueryTree(m_registry, m_dispatcher);
-    m_queryServer = new pxs::QueryServer(m_queryTree->tree(), this);
-    m_queryServer->setName(QStringLiteral("AtemRemoteOsc"));
-    QJsonObject extensions = pxs::convert::jsonObjectFromText(pxs::core::tree::defaultExtensionsJson());
-    extensions["LISTEN"] = true;       // the WebSocket of the same port: every feedback, as OSC, to the clients that listen
-    extensions["PATH_CHANGED"] = true; // the switchers and what they have changed
-    m_queryServer->setExtensions(extensions);
-    m_mdns = new pxs::MdnsResponder(this);
-    connect(m_queryServer, &pxs::QueryServer::logMessage, this, &AtemRemoteOscApp::logMessage);
-    connect(m_mdns, &pxs::MdnsResponder::logMessage, this, &AtemRemoteOscApp::logMessage);
+    m_queryTree = std::make_unique<Osc::QueryTree>(m_registry, m_dispatcher);
+    m_service = std::make_unique<pxs::core::net::OscService>(m_loop, *m_queryTree->tree(), "AtemRemoteOsc");
+    m_pump = std::make_unique<pxs::LoopPump>(m_loop);
+    m_service->log = [this](const std::string &text) { emit logMessage(pxs::convert::fromUtf8(text)); };
+    m_service->setBeforeAnswer([this] { m_queryTree->refresh(); });
+    // What arrives over UDP or a WebSocket is dispatched; the service does not say from where
+    m_service->received = [this](const pxs::core::osc::Message &wire, int) {
+        Osc::Message message;
+        if (Osc::Packet::fromCore(wire, message)) m_dispatcher->dispatchMessage(message, QHostAddress(), 0);
+    };
     m_queryRefresh = new QTimer(this);
     m_queryRefresh->setInterval(1500);
-    connect(m_queryRefresh, &QTimer::timeout, this, &AtemRemoteOscApp::refreshQuery);
-    // What the switcher says goes to the WebSocket clients that listen to that address
-    connect(m_dispatcher, &Osc::Dispatcher::feedbackSent, this,
-            [this](const QString &address, const QVector<Osc::Value> &args) {
-                if (!m_queryServer->webSocketCount()) return;
-                Osc::Message message(address);
-                for (const auto &v : args) message.addValue(v);
-                m_queryServer->stream(address, Osc::Packet::encodeMessage(message));
-            });
-    // And what a WebSocket client writes is dispatched like a datagram
-    connect(m_queryServer, &pxs::QueryServer::packetReceived, this, [this](const QByteArray &packet) {
-        QList<Osc::Message> messages;
-        if (Osc::Packet::decode(packet, messages))
-            for (const auto &message : messages) m_dispatcher->dispatchMessage(message, QHostAddress::LocalHost, 0);
+    connect(m_queryRefresh, &QTimer::timeout, this, [this] { m_queryTree->refresh(); });
+    // What the switcher says goes to the WebSocket clients that listen to that address. Not from inside the dispatch:
+    // it may run while the service is reading one of those clients
+    m_changedFlush = new QTimer(this);
+    m_changedFlush->setSingleShot(true);
+    m_changedFlush->setInterval(0);
+    connect(m_changedFlush, &QTimer::timeout, this, &AtemRemoteOscApp::sendToListeners);
+    connect(m_dispatcher, &Osc::Dispatcher::feedbackSent, this, [this](const QString &address) {
+        if (!m_service->webSocketCount()) return;
+        m_changed.insert(address);
+        if (!m_changedFlush->isActive()) m_changedFlush->start();
     });
 
     connect(m_dispatcher, &Osc::Dispatcher::logMessage, this, [this](const QString &msg) {
@@ -90,53 +85,50 @@ bool AtemRemoteOscApp::initialize() {
 
 bool AtemRemoteOscApp::setIncomingPort(quint16 port) {
     m_incomingPort = port;
-    bool ok = m_oscServer->start(m_incomingPort);
-    if (ok) {
-        emit logMessage(QStringLiteral("OSC Server listening on UDP port %1").arg(m_incomingPort));
-    } else {
-        emit logMessage(QStringLiteral("Failed to bind OSC Server to UDP port %1").arg(m_incomingPort));
-    }
-    emit oscServerStateChanged(ok, m_incomingPort);
-    if (m_queryServer) {
-        m_queryServer->setOscPort(m_incomingPort);
-        if (m_oscQueryEnabled) restartOscQuery(); // the announced "_osc._udp" port changed
-    }
-    return ok;
+    restartNetwork();
+    return isOscServerListening();
 }
 
 bool AtemRemoteOscApp::isOscQueryRunning() const {
-    return m_queryServer && m_queryServer->isListening();
+    return m_service && m_service->running();
 }
 
 void AtemRemoteOscApp::setOscQuery(bool enabled, quint16 port) {
     m_oscQueryEnabled = enabled;
     m_oscQueryPort = port;
-    restartOscQuery();
+    restartNetwork();
 }
 
-// The namespace is the switchers' and what they have: built before it is served, and again when it changes (the clients are told)
-void AtemRemoteOscApp::refreshQuery() {
-    if (!m_queryTree->refresh()) return;
-    m_queryServer->broadcast(QJsonDocument(QJsonObject{{"COMMAND", "PATH_CHANGED"}, {"DATA", "/"}}).toJson(QJsonDocument::Compact));
+void AtemRemoteOscApp::sendToListeners() {
+    const auto changed = std::exchange(m_changed, {});
+    for (const QString &address : changed) m_queryTree->tree()->changed(pxs::convert::toUtf8(address));
 }
 
-void AtemRemoteOscApp::restartOscQuery() {
-    m_mdns->stop();
-    m_queryServer->stop();
+void AtemRemoteOscApp::restartNetwork() {
     m_queryRefresh->stop();
+    m_service->stop();
+    m_oscServer->stop();
     m_queryTree->refresh();
-    if (m_oscQueryEnabled && m_queryServer->start(m_oscQueryPort)) {
-        m_queryServer->setOscPort(m_incomingPort);
-        m_queryServer->setHostInfoMore(QJsonObject{{"WS_PORT", int(m_queryServer->port())}});
-        m_queryRefresh->start();
-        const QString instance = QStringLiteral("AtemRemoteOsc");
-        m_mdns->start(instance, { {QStringLiteral("_oscjson._tcp"), m_queryServer->port()},
-                                  {QStringLiteral("_osc._udp"), m_incomingPort} });
+    if (m_oscQueryEnabled) {
+        pxs::core::net::ServiceOptions options;
+        options.oscPort = m_incomingPort;
+        options.httpPort = m_oscQueryPort;
+        options.learnSenders = false; // feedback goes to each switcher's own target
+        if (m_service->start(options)) m_queryRefresh->start();
     }
-    emit oscQueryStateChanged(isOscQueryRunning(), m_queryServer->port());
+    if (!m_service->running()) m_oscServer->start(m_incomingPort);
+    m_pump->resync();
+
+    emit logMessage(isOscServerListening()
+                        ? QStringLiteral("OSC Server listening on UDP port %1").arg(m_incomingPort)
+                        : QStringLiteral("Failed to bind OSC Server to UDP port %1").arg(m_incomingPort));
+    emit oscServerStateChanged(isOscServerListening(), m_incomingPort);
+    emit oscQueryStateChanged(isOscQueryRunning(), isOscQueryRunning() ? m_service->httpPort() : m_oscQueryPort);
 }
 
 bool AtemRemoteOscApp::isOscServerListening() const {
+    // The service takes another port when the asked one is in use: that is not listening on it
+    if (isOscQueryRunning()) return m_service->oscPort() == m_incomingPort;
     return m_oscServer && m_oscServer->isListening();
 }
 
