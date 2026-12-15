@@ -7,7 +7,7 @@
 #include "../src/osc/OscAddressRegistry.h"
 #include "../src/osc/OscDispatcher.h"
 #include "../src/osc/OscQueryTree.h"
-#include <pxs/QueryServer.h>
+#include <pxs/core/oscquery/answer.h>
 #include "../src/osc/TimedTransition.h"
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -246,8 +246,10 @@ private slots:
         Osc::QueryTree tree(&registry, &dispatcher);
         QVERIFY(tree.refresh());
         QVERIFY(!tree.refresh()); // nothing changed since
-        pxs::QueryServer server(tree.tree());
-        server.setOscPort(4321);
+        const pxs::core::oscquery::ServerInfo info{.name = "AtemRemoteOsc", .oscPort = 4321};
+        const auto answer = [&](const char *method, const char *target) {
+            return pxs::core::oscquery::answerRequest(*tree.tree(), info, method, target);
+        };
 
         QJsonObject n;
         QVERIFY(tree.node("/atem/me/1/program", n));
@@ -280,17 +282,17 @@ private slots:
         QVERIFY(tree.node("/atem/me/1/program", n));
         QCOMPARE(n["VALUE"].toArray().at(0).toInt(), 5);
 
-        auto json = [](const QByteArray &b) { return QJsonDocument::fromJson(b).object(); };
-        auto r = server.answer("GET", "/atem/me/1/program?VALUE");
+        auto json = [](const std::string &b) { return QJsonDocument::fromJson(QByteArray::fromStdString(b)).object(); };
+        auto r = answer("GET", "/atem/me/1/program?VALUE");
         QCOMPARE(r.status, 200);
         QCOMPARE(json(r.body)["VALUE"].toArray().at(0).toInt(), 5);
-        r = server.answer("GET", "/?HOST_INFO");
+        r = answer("GET", "/?HOST_INFO");
         QCOMPARE(json(r.body)["OSC_PORT"].toInt(), 4321);
         QCOMPARE(json(r.body)["OSC_TRANSPORT"].toString(), QString("UDP"));
-        QCOMPARE(server.answer("GET", "/atem/me/1/transition/cut?VALUE").status, 204); // a method has no value
-        QCOMPARE(server.answer("GET", "/nope").status, 404);
-        QCOMPARE(server.answer("POST", "/").status, 405);
-        QCOMPARE(server.answer("OPTIONS", "/").status, 204);
+        QCOMPARE(answer("GET", "/atem/me/1/transition/cut?VALUE").status, 204); // a method has no value
+        QCOMPARE(answer("GET", "/nope").status, 404);
+        QCOMPARE(answer("POST", "/").status, 405);
+        QCOMPARE(answer("OPTIONS", "/").status, 204);
     }
 
     void testTimedTransitionCurves() {
@@ -529,8 +531,8 @@ private slots:
             }
             if (!ep.choices.isEmpty()) QVERIFY2(ep.valueType == "string", qPrintable(ep.pattern));
         }
-        pxs::QueryServer server(tree.tree());
-        QVERIFY(QJsonDocument::fromJson(server.answer("GET", "/?HOST_INFO").body).object()["EXTENSIONS"].toObject()["RANGE"].toBool());
+        const auto hostInfo = pxs::core::oscquery::answerRequest(*tree.tree(), {}, "GET", "/?HOST_INFO");
+        QVERIFY(QJsonDocument::fromJson(QByteArray::fromStdString(hostInfo.body)).object()["EXTENSIONS"].toObject()["RANGE"].toBool());
     }
 
     void testLegacyAddressesAndParameterMerging() {

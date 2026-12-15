@@ -2,7 +2,7 @@
 #include "OscQueryTree.h"
 
 #include <pxs/Convert.h>
-#include <pxs/core/tree/oscquery.h>
+#include <pxs/core/oscquery/description.h>
 #include <QJsonArray>
 #include <QRegularExpression>
 #include <algorithm>
@@ -185,7 +185,7 @@ bool QueryTree::rebuildIfNeeded()
 bool QueryTree::node(const QString &pathIn, QJsonObject &out)
 {
     rebuildIfNeeded();
-    out = pxs::convert::jsonObjectFromText(pxs::core::tree::describeJson(m_tree, pxs::convert::toUtf8(pathIn)));
+    out = pxs::convert::jsonObjectFromText(pxs::core::oscquery::describeJson(m_tree, pxs::convert::toUtf8(pathIn)));
     return !out.isEmpty();
 }
 
@@ -193,7 +193,7 @@ bool QueryTree::attribute(const QString &path, const QString &attributeName, QJs
 {
     rebuildIfNeeded();
     std::string text;
-    if (!pxs::core::tree::attributeJson(m_tree, pxs::convert::toUtf8(path), pxs::convert::toUtf8(attributeName), text)) return false;
+    if (!pxs::core::oscquery::attributeJson(m_tree, pxs::convert::toUtf8(path), pxs::convert::toUtf8(attributeName), text)) return false;
     out = pxs::convert::jsonObjectFromText(text);
     return true;
 }

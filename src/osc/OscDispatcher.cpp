@@ -173,8 +173,9 @@ void Dispatcher::dispatchMessage(const Osc::Message &message, const QHostAddress
         return; // Ignore non-atem messages
     }
 
-    emit logMessage(QStringLiteral("Received OSC: %1 from %2:%3")
-                        .arg(message.printString(), sender.toString()).arg(port));
+    // The sender is unknown (port 0) for what pxs-core's OscService received
+    emit logMessage(QStringLiteral("Received OSC: %1").arg(message.printString())
+                    + (port ? QStringLiteral(" from %1:%2").arg(sender.toString()).arg(port) : QString()));
 
     // Strip "/atem"
     QString remaining = addr.mid(5);

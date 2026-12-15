@@ -3,6 +3,7 @@
 #include <QObject>
 #include <QDateTime>
 #include <QPair>
+#include <QSet>
 #include <QSettings>
 #include <QTimer>
 #include <QVector>
@@ -11,8 +12,9 @@
 #include "../osc/OscAddressRegistry.h"
 #include "../osc/OscDispatcher.h"
 #include "../osc/OscQueryTree.h"
-#include <pxs/MdnsResponder.h>
-#include <pxs/QueryServer.h>
+#include <pxs/LoopPump.h>
+#include <pxs/core/net/server.h>
+#include <memory>
 #include "../backend/IAtemBackend.h"
 #include "../backend/AtemBackendFactory.h"
 
@@ -81,17 +83,21 @@ signals:
 
 private:
     void wireBackend(SwitcherInstance *inst);
-    void restartOscQuery();
+    // OSCQuery on: pxs-core's OscService has both the OSC port and the HTTP one. Off: m_oscServer has the OSC port.
+    void restartNetwork();
+    void sendToListeners();
 
     quint16 m_incomingPort = 3333;
     bool m_logDebugOsc = false;
     bool m_oscQueryEnabled = true;
     quint16 m_oscQueryPort = 3334;
-    void refreshQuery();
-    Osc::QueryTree *m_queryTree = nullptr;
-    pxs::QueryServer *m_queryServer = nullptr;
-    pxs::MdnsResponder *m_mdns = nullptr;
+    pxs::core::net::Loop m_loop; // the network of pxs-core, run by Qt's loop
+    std::unique_ptr<Osc::QueryTree> m_queryTree;
+    std::unique_ptr<pxs::core::net::OscService> m_service; // after the tree it serves, destroyed before it
+    std::unique_ptr<pxs::LoopPump> m_pump;
     QTimer *m_queryRefresh = nullptr; // the namespace follows the switchers
+    QSet<QString> m_changed;          // feedback the WebSocket clients have not been told yet
+    QTimer *m_changedFlush = nullptr;
     QVector<QPair<QDateTime, QString>> m_logHistory;
     QSettings m_settings;
 

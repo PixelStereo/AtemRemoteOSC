@@ -6,7 +6,7 @@
 #include <QString>
 #include "OscAddressRegistry.h"
 #include "OscDispatcher.h"
-#include <pxs/core/tree/tree.h>
+#include <pxs/core/tree/model.h>
 
 namespace Osc {
 
@@ -17,9 +17,9 @@ class QueryTree {
 public:
     QueryTree(const AddressRegistry *registry, const Dispatcher *dispatcher);
 
-    // The tree to serve (pxs::QueryServer answers from it); `refresh()` builds it, and again when the switchers or what
-    // they have changed: true when it did
-    const pxs::core::tree::Tree *tree() const { return &m_tree; }
+    // The tree to serve (pxs-core's OscService answers from it); `refresh()` builds it, and again when the switchers or
+    // what they have changed: true when it did
+    pxs::core::tree::Tree *tree() { return &m_tree; }
     bool refresh() { return rebuildIfNeeded(); }
 
     // The JSON node of an OSC path ("/" is the root); false when the path does not exist
