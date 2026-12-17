@@ -31,3 +31,4 @@ sdk/*.rtf
 sdk/*/*/Samples/
 /graphify-out
 .graphifyignore
+/build-updater
