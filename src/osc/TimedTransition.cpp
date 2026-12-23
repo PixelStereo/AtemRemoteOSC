@@ -1,4 +1,5 @@
 #include "TimedTransition.h"
+#include <pxs/core/timeline/timeline.h>
 #include <QtGlobal>
 
 namespace Osc {
@@ -15,14 +16,7 @@ TimedTransition::TimedTransition(Atem::IAtemBackend *backend, int me, QObject *p
 
 double TimedTransition::apply(Curve curve, double t)
 {
-    t = qBound(0.0, t, 1.0);
-    switch (curve) {
-        case Curve::EaseIn: return t * t;
-        case Curve::EaseOut: return 1.0 - (1.0 - t) * (1.0 - t);
-        case Curve::EaseInOut: return t * t * (3.0 - 2.0 * t); // smoothstep
-        case Curve::Linear: break;
-    }
-    return t;
+    return pxs::core::timeline::ease(t, int(curve)); // the same curves, in the same order
 }
 
 bool TimedTransition::parseCurve(const QString &name, Curve &curve)
