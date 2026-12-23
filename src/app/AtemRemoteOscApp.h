@@ -7,13 +7,13 @@
 #include <QSettings>
 #include <QTimer>
 #include <QVector>
-#include "../osc/OscServer.h"
 #include "../osc/OscClient.h"
 #include "../osc/OscAddressRegistry.h"
 #include "../osc/OscDispatcher.h"
 #include "../osc/OscQueryTree.h"
 #include <pxs/LoopPump.h>
 #include <pxs/core/net/server.h>
+#include <pxs/core/net/udp.h>
 #include <memory>
 #include "../backend/IAtemBackend.h"
 #include "../backend/AtemBackendFactory.h"
@@ -60,7 +60,6 @@ public:
 
     Osc::AddressRegistry* addressRegistry() const { return m_registry; }
     Osc::Dispatcher* dispatcher() const { return m_dispatcher; }
-    Osc::Server* oscServer() const { return m_oscServer; }
 
     // Messages logged before the log console exists (start-up connection attempts)
     const QVector<QPair<QDateTime, QString>>& logHistory() const { return m_logHistory; }
@@ -83,15 +82,17 @@ signals:
 
 private:
     void wireBackend(SwitcherInstance *inst);
-    // OSCQuery on: pxs-core's OscService has both the OSC port and the HTTP one. Off: m_oscServer has the OSC port.
+    // OSCQuery on: pxs-core's OscService has both the OSC port and the HTTP one. Off: m_oscSocket has the OSC port.
     void restartNetwork();
     void sendToListeners();
+    void setFeedbackTarget(SwitcherInstance *inst);
 
     quint16 m_incomingPort = 3333;
     bool m_logDebugOsc = false;
     bool m_oscQueryEnabled = true;
     quint16 m_oscQueryPort = 3334;
     pxs::core::net::Loop m_loop; // the network of pxs-core, run by Qt's loop
+    pxs::core::net::UdpSocket m_oscSocket{m_loop}; // the OSC port, when OSCQuery is off
     std::unique_ptr<Osc::QueryTree> m_queryTree;
     std::unique_ptr<pxs::core::net::OscService> m_service; // after the tree it serves, destroyed before it
     std::unique_ptr<pxs::LoopPump> m_pump;
@@ -101,7 +102,6 @@ private:
     QVector<QPair<QDateTime, QString>> m_logHistory;
     QSettings m_settings;
 
-    Osc::Server *m_oscServer = nullptr;
     Osc::AddressRegistry *m_registry = nullptr;
     Osc::Dispatcher *m_dispatcher = nullptr;
     QVector<SwitcherInstance*> m_switchers;

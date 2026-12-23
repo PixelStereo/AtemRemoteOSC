@@ -31,7 +31,6 @@ bool AtemRemoteOscApp::initialize() {
 
     m_registry = new Osc::AddressRegistry(this);
     m_dispatcher = new Osc::Dispatcher(m_registry, this);
-    m_oscServer = new Osc::Server(this);
     m_queryTree = std::make_unique<Osc::QueryTree>(m_registry, m_dispatcher);
     m_service = std::make_unique<pxs::core::net::OscService>(m_loop, *m_queryTree->tree(), "AtemRemoteOsc");
     m_pump = std::make_unique<pxs::LoopPump>(m_loop);
@@ -40,7 +39,7 @@ bool AtemRemoteOscApp::initialize() {
     // What arrives over UDP or a WebSocket is dispatched; the service does not say from where
     m_service->received = [this](const pxs::core::osc::Message &wire, int) {
         Osc::Message message;
-        if (Osc::Packet::fromCore(wire, message)) m_dispatcher->dispatchMessage(message, QHostAddress(), 0);
+        if (Osc::Packet::fromCore(wire, message)) m_dispatcher->dispatchMessage(message);
     };
     m_queryRefresh = new QTimer(this);
     m_queryRefresh->setInterval(1500);
@@ -63,11 +62,12 @@ bool AtemRemoteOscApp::initialize() {
         }
     });
 
-    connect(m_oscServer, &Osc::Server::messageReceived, m_dispatcher, &Osc::Dispatcher::dispatchMessage);
-    connect(m_oscServer, &Osc::Server::errorOccurred, this, [this](const QString &err) {
-        emit logMessage(QStringLiteral("OSC Server Error: ") + err);
-        emit oscServerStateChanged(false, m_incomingPort);
-    });
+    m_oscSocket.received = [this](const std::uint8_t *data, std::size_t size, const pxs::core::net::Address &from) {
+        QList<Osc::Message> messages;
+        if (!Osc::Packet::decode(QByteArray(reinterpret_cast<const char *>(data), qsizetype(size)), messages)) return;
+        const QString sender = pxs::convert::fromUtf8(from.text());
+        for (const auto &message : messages) m_dispatcher->dispatchMessage(message, sender);
+    };
 
     loadSettings();
 
@@ -107,7 +107,7 @@ void AtemRemoteOscApp::sendToListeners() {
 void AtemRemoteOscApp::restartNetwork() {
     m_queryRefresh->stop();
     m_service->stop();
-    m_oscServer->stop();
+    m_oscSocket.close();
     m_queryTree->refresh();
     if (m_oscQueryEnabled) {
         pxs::core::net::ServiceOptions options;
@@ -116,7 +116,12 @@ void AtemRemoteOscApp::restartNetwork() {
         options.learnSenders = false; // feedback goes to each switcher's own target
         if (m_service->start(options)) m_queryRefresh->start();
     }
-    if (!m_service->running()) m_oscServer->start(m_incomingPort);
+    if (!m_service->running()) {
+        pxs::core::net::UdpSocket::Options options;
+        options.port = m_incomingPort;
+        std::string error;
+        if (!m_oscSocket.open(options, &error)) emit logMessage(QStringLiteral("OSC Server Error: ") + pxs::convert::fromUtf8(error));
+    }
     m_pump->resync();
 
     emit logMessage(isOscServerListening()
@@ -129,7 +134,7 @@ void AtemRemoteOscApp::restartNetwork() {
 bool AtemRemoteOscApp::isOscServerListening() const {
     // The service takes another port when the asked one is in use: that is not listening on it
     if (isOscQueryRunning()) return m_service->oscPort() == m_incomingPort;
-    return m_oscServer && m_oscServer->isListening();
+    return m_oscSocket.isOpen();
 }
 
 SwitcherInstance* AtemRemoteOscApp::addSwitcher(const SwitcherConfig &config) {
@@ -140,8 +145,11 @@ SwitcherInstance* AtemRemoteOscApp::addSwitcher(const SwitcherConfig &config) {
     }
 
     inst->backend = Atem::BackendFactory::createBackend(this);
-    inst->client = new Osc::Client(this);
-    inst->client->setTarget(inst->config.outgoingIp, inst->config.outgoingPort);
+    inst->client = new Osc::Client(m_loop, this);
+    connect(inst->client, &Osc::Client::errorOccurred, this, [this, inst](const QString &error) {
+        emit logMessage(QStringLiteral("Feedback to %1:%2 is not sent: %3").arg(inst->config.outgoingIp).arg(inst->config.outgoingPort).arg(error));
+    });
+    setFeedbackTarget(inst);
 
     inst->reconnectTimer = new QTimer(this);
     inst->reconnectTimer->setSingleShot(true);
@@ -160,6 +168,12 @@ SwitcherInstance* AtemRemoteOscApp::addSwitcher(const SwitcherConfig &config) {
 
     emit switcherListChanged();
     return inst;
+}
+
+void AtemRemoteOscApp::setFeedbackTarget(SwitcherInstance *inst) {
+    const auto &config = inst->config;
+    if (!inst->client->setTarget(config.outgoingIp, config.outgoingPort) && !config.outgoingIp.trimmed().isEmpty())
+        emit logMessage(QStringLiteral("Feedback is not sent: \"%1\" port %2 is not an IP address and a port").arg(config.outgoingIp).arg(config.outgoingPort));
 }
 
 void AtemRemoteOscApp::wireBackend(SwitcherInstance *inst) {
@@ -204,12 +218,11 @@ void AtemRemoteOscApp::removeSwitcher(int index) {
 void AtemRemoteOscApp::updateSwitcherConfig(int index, const SwitcherConfig &config) {
     if (index >= 0 && index < m_switchers.size()) {
         auto *inst = m_switchers[index];
+        const bool moved = inst->config.outgoingIp != config.outgoingIp || inst->config.outgoingPort != config.outgoingPort;
         inst->config = config;
-
-        inst->client->setTarget(config.outgoingIp, config.outgoingPort);
-
-            m_dispatcher->setInvertTBar(inst->backend, config.invertTBar);
-            m_dispatcher->setNickname(inst->backend, config.nickname);
+        if (moved) setFeedbackTarget(inst);
+        m_dispatcher->setInvertTBar(inst->backend, config.invertTBar);
+        m_dispatcher->setNickname(inst->backend, config.nickname);
 
         emit switcherUpdated(index);
     }

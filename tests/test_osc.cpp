@@ -56,6 +56,31 @@ static void addArg(Osc::Message &m, const QString &v) { m.addString(v); }
 class TestOsc : public QObject {
     Q_OBJECT
 private slots:
+    void feedbackIsSentAndItsErrorsAreSaid() {
+        pxs::core::net::Loop loop;
+        QByteArray got;
+        pxs::core::net::UdpSocket heard(loop);
+        heard.received = [&](const std::uint8_t *data, std::size_t size, const pxs::core::net::Address &) {
+            got = QByteArray(reinterpret_cast<const char *>(data), qsizetype(size));
+        };
+        QVERIFY(heard.open({.interfaceAddress = "127.0.0.1"}));
+        Osc::Client client(loop);
+        QSignalSpy errors(&client, &Osc::Client::errorOccurred);
+        QVERIFY(client.setTarget(" 127.0.0.1 ", heard.local().port));
+        client.sendMessage("/atem/transition/bar", {Osc::Value(0.5f)});
+        for (int i = 0; i < 50 && got.isEmpty(); ++i) loop.runOnce(20);
+        QVERIFY(got.startsWith("/atem/transition/bar"));
+        QVERIFY(errors.isEmpty());
+        for (const char *none : {"", "lights.local", "300.1.1.1"}) QVERIFY(!client.setTarget(none, 53000));
+        QVERIFY(!client.setTarget("127.0.0.1", 0));
+        // Broadcast, as the documentation offers
+        QVERIFY(client.setTarget("255.255.255.255", 53000));
+        client.sendMessage("/atem/transition/bar", {Osc::Value(0.5f)});
+        // More than a datagram takes: said once, not at each value
+        for (int i = 0; i < 3; ++i) client.sendMessage("/atem/name", {Osc::Value(QString(70000, 'x'))});
+        QCOMPARE(errors.count(), 1);
+    }
+
     void testMacroFeedbackCanBeRequestedWithoutWriting() {
         Osc::AddressRegistry registry;
         Osc::Dispatcher dispatcher(&registry);
@@ -73,10 +98,10 @@ private slots:
                     returnedAddress = address;
                     returned = values;
                 });
-        dispatcher.dispatchMessage(Osc::Message("/atem/studio/macros/3/name"), QHostAddress::LocalHost, 0);
+        dispatcher.dispatchMessage(Osc::Message("/atem/studio/macros/3/name"));
         QCOMPARE(returnedAddress, QString("/atem/studio/macros/3/name"));
         QCOMPARE(returned.value(0).toString(), QString("Opening"));
-        dispatcher.dispatchMessage(Osc::Message("/atem/studio/macros/max-number"), QHostAddress::LocalHost, 0);
+        dispatcher.dispatchMessage(Osc::Message("/atem/studio/macros/max-number"));
         QCOMPARE(returnedAddress, QString("/atem/studio/macros/max-number"));
         QCOMPARE(returned.value(0).toInt(), int(backend.maxMacros()));
     }
@@ -140,18 +165,19 @@ private slots:
         Osc::AddressRegistry registry;
         Osc::Dispatcher dispatcher(&registry);
         NullAtemBackend backend;
-        Osc::Client client;
+        pxs::core::net::Loop loop;
+        Osc::Client client(loop);
 
         dispatcher.addSwitcher("", &backend, &client);
 
         // Send a simulated program change
         Osc::Message progMsg("/atem/program");
         progMsg.addInt(3);
-        dispatcher.dispatchMessage(progMsg, QHostAddress::LocalHost, 12345);
+        dispatcher.dispatchMessage(progMsg);
 
         // Send a transition cut
         Osc::Message cutMsg("/atem/me/1/transition/cut");
-        dispatcher.dispatchMessage(cutMsg, QHostAddress::LocalHost, 12345);
+        dispatcher.dispatchMessage(cutMsg);
     }
 
     void testDecodeRejectsMalformedPackets() {
@@ -241,7 +267,8 @@ private slots:
         Osc::AddressRegistry registry;
         Osc::Dispatcher dispatcher(&registry);
         RecordingBackend backend;
-        Osc::Client client;
+        pxs::core::net::Loop loop;
+        Osc::Client client(loop);
         dispatcher.addSwitcher("", &backend, &client);
         Osc::QueryTree tree(&registry, &dispatcher);
         QVERIFY(tree.refresh());
@@ -320,12 +347,13 @@ private slots:
         Osc::AddressRegistry registry;
         Osc::Dispatcher dispatcher(&registry);
         RecordingBackend backend;
-        Osc::Client client;
+        pxs::core::net::Loop loop;
+        Osc::Client client(loop);
         dispatcher.addSwitcher("", &backend, &client);
         auto send = [&](const QString &addr, auto... args) {
             Osc::Message m(addr);
             (addArg(m, args), ...);
-            dispatcher.dispatchMessage(m, QHostAddress::LocalHost, 1);
+            dispatcher.dispatchMessage(m);
         };
         auto increasing = [](const QVector<float> &v) {
             for (int i = 1; i < v.size(); ++i) if (v[i] < v[i - 1]) return false;
@@ -394,7 +422,8 @@ private slots:
         Osc::AddressRegistry registry;
         Osc::Dispatcher dispatcher(&registry);
         RecordingBackend backend;
-        Osc::Client client;
+        pxs::core::net::Loop loop;
+        Osc::Client client(loop);
         dispatcher.addSwitcher("", &backend, &client);
         Atem::MeState me;
         me.index = 1;
@@ -405,7 +434,7 @@ private slots:
         auto send = [&](const QString &addr, auto... args) {
             Osc::Message m(addr);
             (addArg(m, args), ...);
-            dispatcher.dispatchMessage(m, QHostAddress::LocalHost, 1);
+            dispatcher.dispatchMessage(m);
         };
 
         // Up to 250 frames: the switcher's own transition
@@ -497,7 +526,8 @@ private slots:
         Osc::AddressRegistry registry;
         Osc::Dispatcher dispatcher(&registry);
         RecordingBackend backend;
-        Osc::Client client;
+        pxs::core::net::Loop loop;
+        Osc::Client client(loop);
         dispatcher.addSwitcher("", &backend, &client);
         Osc::QueryTree tree(&registry, &dispatcher);
 
@@ -539,12 +569,13 @@ private slots:
         Osc::AddressRegistry registry;
         Osc::Dispatcher dispatcher(&registry);
         RecordingBackend backend;
-        Osc::Client client;
+        pxs::core::net::Loop loop;
+        Osc::Client client(loop);
         dispatcher.addSwitcher("", &backend, &client);
         auto send = [&](const QString &addr, auto... args) {
             Osc::Message m(addr);
             (addArg(m, args), ...);
-            dispatcher.dispatchMessage(m, QHostAddress::LocalHost, 1);
+            dispatcher.dispatchMessage(m);
         };
 
         // Value in the address, default M/E

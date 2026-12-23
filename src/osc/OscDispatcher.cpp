@@ -167,15 +167,15 @@ void Dispatcher::sendStatus(SwitcherRoute &route) {
     sendFeedback(route.backend, QStringLiteral("/macros/max-number"), { Value(static_cast<int32_t>(route.backend->maxMacros())) });
 }
 
-void Dispatcher::dispatchMessage(const Osc::Message &message, const QHostAddress &sender, quint16 port) {
+void Dispatcher::dispatchMessage(const Osc::Message &message, const QString &from) {
     const QString addr = message.address();
     if (addr != QLatin1String("/atem") && !addr.startsWith(QLatin1String("/atem/"))) {
         return; // Ignore non-atem messages
     }
 
-    // The sender is unknown (port 0) for what pxs-core's OscService received
+    // Whom it comes from is unknown for what pxs-core's OscService received
     emit logMessage(QStringLiteral("Received OSC: %1").arg(message.printString())
-                    + (port ? QStringLiteral(" from %1:%2").arg(sender.toString()).arg(port) : QString()));
+                    + (from.isEmpty() ? QString() : QStringLiteral(" from ") + from));
 
     // Strip "/atem"
     QString remaining = addr.mid(5);

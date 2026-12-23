@@ -7,7 +7,6 @@
 #include <QString>
 #include <QRegularExpression>
 #include "OscTypes.h"
-#include "OscServer.h"
 #include "OscClient.h"
 #include "OscAddressRegistry.h"
 #include "TimedTransition.h"
@@ -47,7 +46,7 @@ public:
     QStringList feedbackAddresses() const { return m_lastFeedback.keys(); }
 
 public slots:
-    void dispatchMessage(const Osc::Message &message, const QHostAddress &sender, quint16 port);
+    void dispatchMessage(const Osc::Message &message, const QString &from = {});
 
 signals:
     void logMessage(const QString &text);

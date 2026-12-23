@@ -1,33 +1,34 @@
 #pragma once
 
 #include <QObject>
-#include <QUdpSocket>
-#include <QHostAddress>
+#include <optional>
+#include <pxs/core/net/udp.h>
 #include "OscTypes.h"
 
 namespace Osc {
 
+// Where the feedback of a switcher goes, over UDP
 class Client : public QObject {
     Q_OBJECT
 public:
-    explicit Client(QObject *parent = nullptr);
-    ~Client() override;
+    explicit Client(pxs::core::net::Loop &loop, QObject *parent = nullptr);
 
-    void setTarget(const QString &host, quint16 port);
+    // An IP address. False: it is none (nothing is sent), or the port is 0
+    bool setTarget(const QString &host, quint16 port);
     void sendMessage(const Message &msg);
     void sendMessage(const QString &address, const QVector<Value> &args);
 
-    bool isValidTarget() const { return !m_targetAddress.isNull() && m_targetPort > 0; }
-    QString targetHost() const { return m_targetAddress.toString(); }
-    quint16 targetPort() const { return m_targetPort; }
+    bool isValidTarget() const { return m_target.has_value(); }
 
 signals:
-    void errorOccurred(const QString &error);
+    void errorOccurred(const QString &error); // sending stopped working; said once until it works again
 
 private:
-    QUdpSocket *m_socket = nullptr;
-    QHostAddress m_targetAddress;
-    quint16 m_targetPort = 0;
+    void failed(const std::string &error);
+
+    pxs::core::net::UdpSocket m_socket;
+    std::optional<pxs::core::net::Address> m_target;
+    bool m_failing = false;
 };
 
 } // namespace Osc
