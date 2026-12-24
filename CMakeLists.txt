@@ -46,8 +46,6 @@ set(SOURCES
     src/osc/OscTypes.h
     src/osc/OscPacket.h
     src/osc/OscPacket.cpp
-    src/osc/OscServer.h
-    src/osc/OscServer.cpp
     src/osc/OscClient.h
     src/osc/OscClient.cpp
     src/osc/OscAddressRegistry.h
@@ -173,8 +171,6 @@ add_executable(test_osc
     src/osc/OscTypes.h
     src/osc/OscPacket.h
     src/osc/OscPacket.cpp
-    src/osc/OscServer.h
-    src/osc/OscServer.cpp
     src/osc/OscClient.h
     src/osc/OscClient.cpp
     src/osc/OscAddressRegistry.h
@@ -191,9 +187,9 @@ add_executable(test_osc
 )
 target_link_libraries(test_osc PRIVATE
     Qt6::Core
-    Qt6::Network
     Qt6::Test
     pxs::convert
+    pxs-core::net
     pxs-core::oscquery
 )
 add_test(NAME test_osc COMMAND test_osc)
