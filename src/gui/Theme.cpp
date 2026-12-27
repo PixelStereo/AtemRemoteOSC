@@ -60,13 +60,6 @@ void setAccent(const QColor &c)
     if (auto *app = qobject_cast<QApplication *>(QCoreApplication::instance())) applyToApplication(*app);
 }
 
-QColor onAccent()
-{
-    const QColor a = accent();
-    const double l = 0.2126 * a.redF() + 0.7152 * a.greenF() + 0.0722 * a.blueF();
-    return l > 0.55 ? QColor(26, 26, 29) : QColor(240, 240, 243);
-}
-
 QString css(int alpha)
 {
     const QColor a = accent();
