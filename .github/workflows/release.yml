@@ -71,7 +71,7 @@ jobs:
       # macOS: Qt deployed, everything signed ad hoc (without it the downloaded app is "damaged"), zipped with ditto
       - name: Package (macOS)
         if: startsWith(matrix.name, 'macOS')
-        run: scripts/package-macos.sh build/application.json build "${{ matrix.asset }}"
+        run: third_party/pxs-qt/scripts/package-macos.sh build/application.json build "${{ matrix.asset }}"
 
       # Windows: Qt deployed next to the executable, then a per-user NSIS installer (no administrator rights),
       # installed silently on the runner and launched once before it is published
